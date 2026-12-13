@@ -1,0 +1,508 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PlaceMe AI — Resume Analyzer & Placement Readiness</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen">
+  <header class="border-b border-slate-800 bg-slate-900/80 backdrop-blur sticky top-0 z-20">
+    <div class="max-w-7xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-3">
+        <div class="w-9 h-9 rounded-lg bg-indigo-600 flex items-center justify-center font-bold text-white">AI</div>
+        <div>
+          <h1 class="font-semibold text-lg leading-tight">PlaceMe AI Resume Analyzer</h1>
+          <p class="text-xs text-slate-400">Live DB Job Matching · ATS Scoring · Placement Readiness</p>
+        </div>
+      </div>
+      <div class="flex items-center gap-2 text-xs">
+        <span id="dbBadge" class="px-2.5 py-1 rounded-full bg-slate-800 text-slate-300 border border-slate-700">
+          Checking DB...
+        </span>
+        <a href="/docs" target="_blank" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-indigo-300 border border-slate-700">
+          API Docs
+        </a>
+      </div>
+    </div>
+  </header>
+
+  <main class="max-w-7xl mx-auto px-4 py-6">
+    <!-- Tabs -->
+    <div class="flex flex-wrap gap-2 mb-6">
+      <button onclick="switchTab('analyze')" id="tab-analyze" class="tab-btn px-4 py-2 rounded-lg text-sm font-medium bg-indigo-600 text-white">
+        1. Resume vs DB Job
+      </button>
+      <button onclick="switchTab('readiness')" id="tab-readiness" class="tab-btn px-4 py-2 rounded-lg text-sm font-medium bg-slate-800 text-slate-300 hover:bg-slate-700">
+        2. Placement Readiness Analyzer
+      </button>
+      <button onclick="switchTab('ranker')" id="tab-ranker" class="tab-btn px-4 py-2 rounded-lg text-sm font-medium bg-slate-800 text-slate-300 hover:bg-slate-700">
+        3. Multi-Resume Recruiter Ranker
+      </button>
+    </div>
+
+    <!-- TAB 1: ANALYZE VS DB JOB -->
+    <section id="panel-analyze" class="space-y-6">
+      <div class="grid lg:grid-cols-3 gap-6">
+        <form id="analyzeForm" class="lg:col-span-1 bg-slate-900 border border-slate-800 rounded-xl p-5 space-y-4">
+          <h2 class="font-semibold text-base text-indigo-300">Upload Resume & Select DB Job</h2>
+
+          <div>
+            <label class="block text-xs text-slate-400 mb-1">Job from PlaceMe MySQL DB</label>
+            <select id="jobSelect" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm">
+              <option value="">Loading jobs from DB...</option>
+            </select>
+            <div id="jobPreview" class="mt-2 p-3 rounded-lg bg-slate-950 border border-slate-800 text-xs text-slate-300 space-y-1"></div>
+          </div>
+
+          <div>
+            <label class="block text-xs text-slate-400 mb-1">Target Role (for Project Recommendations)</label>
+            <select id="targetRole" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm">
+              <option value="">Auto-detect from Job</option>
+              <option>Backend Developer</option>
+              <option>Frontend Developer</option>
+              <option>Data Analyst</option>
+              <option>ML Engineer</option>
+            </select>
+          </div>
+
+          <div>
+            <label class="block text-xs text-slate-400 mb-1">Upload Resume (PDF, DOCX, TXT)</label>
+            <input type="file" id="resumeFile" accept=".pdf,.docx,.txt"
+              class="w-full text-xs text-slate-300 file:mr-3 file:py-2 file:px-3 file:rounded-lg file:border-0 file:bg-indigo-600 file:text-white hover:file:bg-indigo-500" />
+          </div>
+
+          <div>
+            <label class="block text-xs text-slate-400 mb-1">Or Paste Resume Text</label>
+            <textarea id="resumeText" rows="5" placeholder="Paste resume text here if not uploading a file..."
+              class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-xs"></textarea>
+          </div>
+
+          <button type="submit" class="w-full py-2.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 font-medium text-sm text-white">
+            Compare Resume Against DB Job
+          </button>
+          <p id="analyzeErr" class="text-xs text-rose-400 hidden"></p>
+        </form>
+
+        <div id="analyzeResults" class="lg:col-span-2 space-y-5 hidden">
+          <!-- KPI Row -->
+          <div class="grid sm:grid-cols-3 gap-4">
+            <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
+              <div class="text-xs text-slate-400">ATS Score</div>
+              <div id="kpiAts" class="text-3xl font-bold text-emerald-400 mt-1">--/100</div>
+              <div id="kpiTier" class="text-xs text-slate-300 mt-1">Readiness: --</div>
+            </div>
+            <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
+              <div class="text-xs text-slate-400">DB Job Match</div>
+              <div id="kpiMatch" class="text-3xl font-bold text-indigo-400 mt-1">--%</div>
+              <div id="kpiCgpa" class="text-xs text-slate-300 mt-1">--</div>
+            </div>
+            <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
+              <div class="text-xs text-slate-400">Parsed Candidate</div>
+              <div id="kpiName" class="text-base font-semibold text-white mt-1 truncate">--</div>
+              <div id="kpiContact" class="text-xs text-slate-400 truncate">--</div>
+            </div>
+          </div>
+
+          <!-- Radar + ATS Criteria -->
+          <div class="grid md:grid-cols-2 gap-4">
+            <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
+              <h3 class="text-sm font-semibold mb-2">Resume Strength Radar</h3>
+              <div class="h-64 flex items-center justify-center">
+                <canvas id="radarChart"></canvas>
+              </div>
+            </div>
+            <div class="bg-slate-900 border border-slate-800 rounded-xl p-4 space-y-3">
+              <h3 class="text-sm font-semibold">ATS Score Breakdown</h3>
+              <div id="atsCriteria" class="space-y-2.5"></div>
+            </div>
+          </div>
+
+          <!-- Job Comparison: Skills & Keywords -->
+          <div class="bg-slate-900 border border-slate-800 rounded-xl p-4 space-y-3">
+            <h3 class="text-sm font-semibold">DB Job Comparison Highlights</h3>
+            <div class="grid md:grid-cols-3 gap-4 text-xs">
+              <div>
+                <div class="text-emerald-400 font-medium mb-1.5">Matching Skills</div>
+                <div id="matchingSkills" class="flex flex-wrap gap-1.5"></div>
+              </div>
+              <div>
+                <div class="text-rose-400 font-medium mb-1.5">Missing Skills</div>
+                <div id="missingSkills" class="flex flex-wrap gap-1.5"></div>
+              </div>
+              <div>
+                <div class="text-amber-400 font-medium mb-1.5">Absent JD Keywords</div>
+                <div id="absentKeywords" class="flex flex-wrap gap-1.5"></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Parsed Sections & AI Summary -->
+          <div class="grid md:grid-cols-2 gap-4">
+            <div class="bg-slate-900 border border-slate-800 rounded-xl p-4 space-y-2">
+              <h3 class="text-sm font-semibold">AI Resume Summary Generator</h3>
+              <p id="aiSummary" class="text-xs text-slate-300 leading-relaxed bg-slate-950 p-3 rounded-lg border border-slate-800"></p>
+              <h4 class="text-xs font-semibold text-slate-400 pt-2">Career Path Fit</h4>
+              <div id="careerPaths" class="space-y-1.5 text-xs"></div>
+            </div>
+            <div class="bg-slate-900 border border-slate-800 rounded-xl p-4 space-y-2">
+              <h3 class="text-sm font-semibold">Resume Improvement Suggestions</h3>
+              <div id="bulletImprovements" class="space-y-2 text-xs"></div>
+            </div>
+          </div>
+
+          <!-- Projects, Skill Gaps, Interview Questions -->
+          <div class="grid md:grid-cols-2 gap-4">
+            <div class="bg-slate-900 border border-slate-800 rounded-xl p-4 space-y-2">
+              <h3 class="text-sm font-semibold">Recommended Projects & Skill Gaps</h3>
+              <div id="skillGaps" class="space-y-1.5 text-xs"></div>
+              <div id="projectRecs" class="space-y-2 pt-2 text-xs"></div>
+            </div>
+            <div class="bg-slate-900 border border-slate-800 rounded-xl p-4 space-y-2">
+              <h3 class="text-sm font-semibold">Interview Question Generator</h3>
+              <ul id="interviewQuestions" class="list-disc pl-4 space-y-1.5 text-xs text-slate-300"></ul>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 2: PLACEMENT READINESS -->
+    <section id="panel-readiness" class="hidden space-y-6">
+      <div class="grid lg:grid-cols-3 gap-6">
+        <form id="readinessForm" class="bg-slate-900 border border-slate-800 rounded-xl p-5 space-y-4">
+          <h2 class="font-semibold text-base text-indigo-300">Placement Readiness Analyzer</h2>
+          <div>
+            <label class="block text-xs text-slate-400 mb-1">Target Company</label>
+            <select id="companySelect" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm">
+              <option>Amazon</option>
+              <option>Microsoft</option>
+              <option>TCS</option>
+              <option>Infosys</option>
+              <option>ZS Associates</option>
+              <option>Deloitte</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-xs text-slate-400 mb-1">Upload Resume (PDF, DOCX, TXT)</label>
+            <input type="file" id="readinessFile" accept=".pdf,.docx,.txt" class="w-full text-xs text-slate-300" />
+          </div>
+          <div>
+            <label class="block text-xs text-slate-400 mb-1">Or Paste Resume Text</label>
+            <textarea id="readinessText" rows="5" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-xs"></textarea>
+          </div>
+          <button type="submit" class="w-full py-2.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 font-medium text-sm text-white">
+            Analyze Company Readiness
+          </button>
+          <p id="readinessErr" class="text-xs text-rose-400 hidden"></p>
+        </form>
+
+        <div id="readinessResults" class="lg:col-span-2 space-y-4 hidden">
+          <div class="grid sm:grid-cols-3 gap-4">
+            <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
+              <div class="text-xs text-slate-400">Estimated Readiness</div>
+              <div id="rdPct" class="text-3xl font-bold text-indigo-400 mt-1">--%</div>
+            </div>
+            <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
+              <div class="text-xs text-slate-400">ATS Score</div>
+              <div id="rdAts" class="text-3xl font-bold text-emerald-400 mt-1">--/100</div>
+            </div>
+            <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
+              <div class="text-xs text-slate-400">Status</div>
+              <div id="rdTier" class="text-xl font-bold text-amber-300 mt-2">--</div>
+            </div>
+          </div>
+          <div class="bg-slate-900 border border-slate-800 rounded-xl p-4 space-y-2">
+            <h3 class="text-sm font-semibold">4-Week Interview Preparation Roadmap</h3>
+            <div id="rdRoadmap" class="grid md:grid-cols-2 gap-3 text-xs"></div>
+          </div>
+          <div class="grid md:grid-cols-2 gap-4">
+            <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
+              <h3 class="text-sm font-semibold mb-2">Skill Gap</h3>
+              <div id="rdGaps" class="space-y-1.5 text-xs"></div>
+            </div>
+            <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
+              <h3 class="text-sm font-semibold mb-2">Recommended Projects</h3>
+              <div id="rdProjects" class="space-y-2 text-xs"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 3: MULTI-RESUME RANKER -->
+    <section id="panel-ranker" class="hidden space-y-6">
+      <form id="rankForm" class="bg-slate-900 border border-slate-800 rounded-xl p-5 flex flex-wrap items-end gap-4">
+        <div class="flex-1 min-w-[220px]">
+          <label class="block text-xs text-slate-400 mb-1">Select DB Job</label>
+          <select id="rankJobSelect" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm"></select>
+        </div>
+        <div class="flex-1 min-w-[240px]">
+          <label class="block text-xs text-slate-400 mb-1">Upload Multiple Resumes (PDF/DOCX/TXT)</label>
+          <input type="file" id="rankFiles" multiple accept=".pdf,.docx,.txt" class="w-full text-xs text-slate-300" />
+        </div>
+        <button type="submit" class="px-5 py-2.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-sm font-medium text-white">
+          Rank Candidates
+        </button>
+      </form>
+      <p id="rankErr" class="text-xs text-rose-400 hidden"></p>
+      <div id="rankResults" class="hidden bg-slate-900 border border-slate-800 rounded-xl p-5 space-y-4">
+        <div id="rankHighlights" class="grid sm:grid-cols-4 gap-3 text-xs"></div>
+        <div class="overflow-x-auto">
+          <table class="w-full text-left text-xs border-collapse">
+            <thead>
+              <tr class="border-b border-slate-800 text-slate-400">
+                <th class="py-2 pr-3">Rank</th>
+                <th class="py-2 pr-3">Candidate</th>
+                <th class="py-2 pr-3">File</th>
+                <th class="py-2 pr-3">Overall</th>
+                <th class="py-2 pr-3">JD Match</th>
+                <th class="py-2 pr-3">ATS</th>
+                <th class="py-2 pr-3">CGPA</th>
+                <th class="py-2 pr-3">Missing Skills</th>
+              </tr>
+            </thead>
+            <tbody id="rankTableBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    let dbJobs = [];
+    let radarInstance = null;
+
+    function switchTab(name) {
+      ['analyze', 'readiness', 'ranker'].forEach(t => {
+        document.getElementById(`panel-${t}`).classList.toggle('hidden', t !== name);
+        const btn = document.getElementById(`tab-${t}`);
+        btn.className = t === name
+          ? 'tab-btn px-4 py-2 rounded-lg text-sm font-medium bg-indigo-600 text-white'
+          : 'tab-btn px-4 py-2 rounded-lg text-sm font-medium bg-slate-800 text-slate-300 hover:bg-slate-700';
+      });
+    }
+
+    async function loadDbJobs() {
+      try {
+        const res = await fetch('/api/ai/jobs');
+        const data = await res.json();
+        dbJobs = data.jobs || [];
+        const badge = document.getElementById('dbBadge');
+        badge.textContent = `Job Source: ${data.source} (${dbJobs.length} jobs)`;
+
+        const opts = dbJobs.map(j => `<option value="${j.id}">#${j.id} · ${j.title} — ${j.company}</option>`).join('');
+        document.getElementById('jobSelect').innerHTML = opts || '<option value="">No jobs in DB</option>';
+        document.getElementById('rankJobSelect').innerHTML = opts || '<option value="">No jobs in DB</option>';
+        renderJobPreview();
+      } catch (e) {
+        document.getElementById('dbBadge').textContent = 'DB check failed';
+      }
+    }
+
+    function renderJobPreview() {
+      const id = Number(document.getElementById('jobSelect').value);
+      const job = dbJobs.find(j => j.id === id);
+      const box = document.getElementById('jobPreview');
+      if (!job) { box.innerHTML = 'No job selected.'; return; }
+      box.innerHTML = `
+        <div class="font-medium text-white">${job.title} · ${job.company}</div>
+        <div class="text-slate-400">${job.description || 'No description'}</div>
+        <div><span class="text-slate-400">Skills:</span> ${(job.skills || []).join(', ') || '-'}</div>
+        <div class="text-slate-400">Min CGPA: ${job.min_cgpa ?? '-'} · CTC: ₹${job.ctc_lakhs ?? '-'}L</div>
+      `;
+    }
+    document.getElementById('jobSelect').addEventListener('change', renderJobPreview);
+
+    function pillList(items, cls) {
+      if (!items || !items.length) return '<span class="text-slate-500">None</span>';
+      return items.map(x => `<span class="px-2 py-0.5 rounded-full ${cls}">${x}</span>`).join('');
+    }
+
+    document.getElementById('analyzeForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const err = document.getElementById('analyzeErr');
+      err.classList.add('hidden');
+
+      const fd = new FormData();
+      const file = document.getElementById('resumeFile').files[0];
+      const text = document.getElementById('resumeText').value;
+      const jobId = document.getElementById('jobSelect').value;
+      const role = document.getElementById('targetRole').value;
+      if (file) fd.append('file', file);
+      if (text.trim()) fd.append('resume_text', text);
+      if (jobId) fd.append('job_id', jobId);
+      if (role) fd.append('target_role', role);
+
+      try {
+        const res = await fetch('/api/ai/analyze', { method: 'POST', body: fd });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || 'Analysis failed');
+        renderAnalysis(data);
+      } catch (ex) {
+        err.textContent = ex.message;
+        err.classList.remove('hidden');
+      }
+    });
+
+    function renderAnalysis(d) {
+      document.getElementById('analyzeResults').classList.remove('hidden');
+      document.getElementById('kpiAts').textContent = `${d.ats_score.total_score}/100`;
+      document.getElementById('kpiTier').textContent = `Industry Readiness: ${d.readiness_tier}`;
+      document.getElementById('kpiMatch').textContent = d.job_match ? `${d.job_match.match_percentage}%` : '--';
+      document.getElementById('kpiCgpa').textContent = d.job_match ? d.job_match.cgpa_note : '';
+      document.getElementById('kpiName').textContent = d.parsed_resume.name;
+      document.getElementById('kpiContact').textContent = `${d.parsed_resume.email || '-'} · CGPA: ${d.parsed_resume.cgpa ?? '-'}`;
+
+      document.getElementById('atsCriteria').innerHTML = d.ats_score.criteria.map(c => `
+        <div>
+          <div class="flex justify-between text-xs mb-1">
+            <span>${c.name}</span><span>${c.score}/${c.max_score}</span>
+          </div>
+          <div class="w-full h-2 bg-slate-800 rounded-full overflow-hidden">
+            <div class="h-full bg-emerald-500" style="width:${Math.round(100 * c.score / c.max_score)}%"></div>
+          </div>
+        </div>
+      `).join('');
+
+      if (d.job_match) {
+        document.getElementById('matchingSkills').innerHTML = pillList(d.job_match.matching_skills, 'bg-emerald-950 text-emerald-300 border border-emerald-800');
+        document.getElementById('missingSkills').innerHTML = pillList(d.job_match.missing_skills, 'bg-rose-950 text-rose-300 border border-rose-800');
+        document.getElementById('absentKeywords').innerHTML = pillList(d.job_match.absent_keywords, 'bg-amber-950 text-amber-300 border border-amber-800');
+      }
+
+      document.getElementById('aiSummary').textContent = d.generated_summary;
+      document.getElementById('careerPaths').innerHTML = d.career_paths.map(cp => `
+        <div class="flex justify-between bg-slate-950 px-3 py-1.5 rounded border border-slate-800">
+          <span>${cp.path}</span><span class="text-indigo-300 font-semibold">${cp.fit_score}% fit</span>
+        </div>
+      `).join('');
+
+      document.getElementById('bulletImprovements').innerHTML = d.bullet_improvements.map(b => `
+        <div class="bg-slate-950 p-2.5 rounded-lg border border-slate-800 space-y-1">
+          <div class="text-rose-300 line-through">${b.original}</div>
+          <div class="text-emerald-300">→ ${b.improved}</div>
+        </div>
+      `).join('');
+
+      document.getElementById('skillGaps').innerHTML = d.skill_gaps.map(g => `
+        <div class="bg-slate-950 p-2 rounded border border-slate-800">
+          <span class="font-semibold text-amber-300">${g.skill} (${g.priority}):</span> ${g.recommendation}
+        </div>
+      `).join('');
+
+      document.getElementById('projectRecs').innerHTML = d.project_recommendations.map(p => `
+        <div class="bg-slate-950 p-2.5 rounded border border-slate-800">
+          <div class="font-semibold text-indigo-300">${p.title}</div>
+          <div class="text-slate-400">${p.tech_stack.join(' · ')}</div>
+          <div class="text-slate-300 mt-1">${p.impact_summary}</div>
+        </div>
+      `).join('');
+
+      document.getElementById('interviewQuestions').innerHTML = d.interview_questions.map(q => `<li>${q}</li>`).join('');
+
+      const r = d.radar_metrics;
+      if (radarInstance) radarInstance.destroy();
+      radarInstance = new Chart(document.getElementById('radarChart'), {
+        type: 'radar',
+        data: {
+          labels: ['Skills', 'Experience', 'Projects', 'Education', 'Certifications'],
+          datasets: [{
+            label: 'Resume Strength',
+            data: [r.skills, r.experience, r.projects, r.education, r.certifications],
+            backgroundColor: 'rgba(99, 102, 241, 0.25)',
+            borderColor: 'rgb(129, 140, 248)',
+            pointBackgroundColor: 'rgb(129, 140, 248)',
+          }],
+        },
+        options: {
+          scales: { r: { min: 0, max: 100, ticks: { display: false }, grid: { color: '#334155' }, pointLabels: { color: '#cbd5e1' } } },
+          plugins: { legend: { display: false } },
+        },
+      });
+    }
+
+    document.getElementById('readinessForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const err = document.getElementById('readinessErr');
+      err.classList.add('hidden');
+      const fd = new FormData();
+      fd.append('company', document.getElementById('companySelect').value);
+      const file = document.getElementById('readinessFile').files[0];
+      const text = document.getElementById('readinessText').value;
+      if (file) fd.append('file', file);
+      if (text.trim()) fd.append('resume_text', text);
+
+      try {
+        const res = await fetch('/api/ai/readiness', { method: 'POST', body: fd });
+        const d = await res.json();
+        if (!res.ok) throw new Error(d.detail || 'Readiness check failed');
+        document.getElementById('readinessResults').classList.remove('hidden');
+        document.getElementById('rdPct').textContent = `${d.estimated_readiness_percentage}%`;
+        document.getElementById('rdAts').textContent = `${d.ats_score}/100`;
+        document.getElementById('rdTier').textContent = d.readiness_tier;
+        document.getElementById('rdRoadmap').innerHTML = d.interview_roadmap.map(w => `
+          <div class="bg-slate-950 p-3 rounded-lg border border-slate-800">
+            <div class="font-semibold text-indigo-300">${w.week}: ${w.focus}</div>
+            <ul class="list-disc pl-4 mt-1 text-slate-300 space-y-1">${w.tasks.map(t => `<li>${t}</li>`).join('')}</ul>
+          </div>
+        `).join('');
+        document.getElementById('rdGaps').innerHTML = d.skill_gap.map(g => `
+          <div class="bg-slate-950 p-2 rounded border border-slate-800"><span class="text-rose-300 font-semibold">${g.skill}:</span> ${g.recommendation}</div>
+        `).join('') || '<span class="text-emerald-400">No major skill gaps detected!</span>';
+        document.getElementById('rdProjects').innerHTML = d.missing_projects.map(p => `
+          <div class="bg-slate-950 p-2 rounded border border-slate-800">
+            <div class="font-semibold text-indigo-300">${p.title}</div>
+            <div class="text-slate-400">${p.tech_stack.join(' · ')}</div>
+          </div>
+        `).join('');
+      } catch (ex) {
+        err.textContent = ex.message;
+        err.classList.remove('hidden');
+      }
+    });
+
+    document.getElementById('rankForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const err = document.getElementById('rankErr');
+      err.classList.add('hidden');
+      const files = document.getElementById('rankFiles').files;
+      if (!files.length) { err.textContent = 'Select 1 or more resume files.'; err.classList.remove('hidden'); return; }
+      const fd = new FormData();
+      fd.append('job_id', document.getElementById('rankJobSelect').value);
+      for (const f of files) fd.append('files', f);
+
+      try {
+        const res = await fetch('/api/ai/compare-batch', { method: 'POST', body: fd });
+        const d = await res.json();
+        if (!res.ok) throw new Error(d.detail || 'Batch ranking failed');
+        document.getElementById('rankResults').classList.remove('hidden');
+        document.getElementById('rankHighlights').innerHTML = Object.entries(d.comparison_highlights).map(([k, v]) => `
+          <div class="bg-slate-950 p-3 rounded-lg border border-slate-800">
+            <div class="text-slate-400 capitalize">${k.replaceAll('_', ' ')}</div>
+            <div class="text-sm font-semibold text-white mt-0.5">${v}</div>
+          </div>
+        `).join('');
+        document.getElementById('rankTableBody').innerHTML = d.rankings.map(r => `
+          <tr class="border-b border-slate-800">
+            <td class="py-2 pr-3 font-bold text-indigo-300">#${r.rank}</td>
+            <td class="py-2 pr-3">${r.candidate_name}</td>
+            <td class="py-2 pr-3 text-slate-400">${r.filename}</td>
+            <td class="py-2 pr-3 font-semibold text-emerald-400">${r.overall_rank_score}%</td>
+            <td class="py-2 pr-3">${r.match_percentage}%</td>
+            <td class="py-2 pr-3">${r.ats_score}/100</td>
+            <td class="py-2 pr-3">${r.cgpa ?? '-'}</td>
+            <td class="py-2 pr-3 text-rose-300">${r.missing_skills.join(', ') || 'None'}</td>
+          </tr>
+        `).join('');
+      } catch (ex) {
+        err.textContent = ex.message;
+        err.classList.remove('hidden');
+      }
+    });
+
+    loadDbJobs();
+  </script>
+</body>
+</html>
